@@ -61,11 +61,36 @@ class EngineTest {
     }
 
     @Test
+    fun fiveSecondDefaultKeepsSavedLimit() {
+        assertEquals(5, c.seconds)
+        val saved = Gson().fromJson("""{"seconds":4}""", Config::class.java)
+        assertEquals(4000L, Round().limit(saved))
+        b.begin(c, DAILY)
+        play(ms = 4999)
+        assertEquals(1, b.active!!.good)
+    }
+
+    @Test
+    fun privateReports() {
+        val named = c.copy(name = "Лисёнок")
+        assertFalse(named.canShare())
+        assertFalse(named.copy(allowReports = true).canShare())
+        assertTrue(named.copy(pin = "hash", allowReports = true).canShare())
+        assertFalse(b.report(named).contains(named.name))
+        val r = Round()
+        r.report = "Итог\nЛисёнок • " + r.day + "\nВерно 10"
+        b.history.add(r)
+        assertTrue(b.scrubReports())
+        assertEquals("Итог\n" + r.day + "\nВерно 10", r.report)
+        assertFalse(b.scrubReports())
+    }
+
+    @Test
     fun timeoutAndDuplicate() {
         b.begin(c, DAILY)
         val r = b.active!!
-        assertTrue(b.answer(c, r.k.product(), r.since + 4000))
-        assertFalse(b.answer(c, r.k.product(), r.since + 4010))
+        assertTrue(b.answer(c, r.k.product(), r.since + 5000))
+        assertFalse(b.answer(c, r.k.product(), r.since + 5010))
         assertEquals(1, r.n)
         assertEquals(1, r.late)
         assertFalse(r.correct)
@@ -111,7 +136,7 @@ class EngineTest {
         val copy = g.fromJson(g.toJson(b), Book::class.java)
         assertEquals(b, copy)
         assertEquals(c, g.fromJson(g.toJson(c), Config::class.java))
-        play(ms = 4100)
+        play(ms = 5100)
         assertEquals(1, b.active!!.late)
     }
 
@@ -190,7 +215,7 @@ class EngineTest {
         val r = restored.active!!
         restored.answer(c, r.k.product(), r.since + 12000)
         assertFalse(r.correct)
-        assertEquals(4000L, r.ms)
+        assertEquals(5000L, r.ms)
         assertEquals(1, restored.stat(r.k).late)
     }
 

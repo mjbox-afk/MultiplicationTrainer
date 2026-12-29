@@ -105,6 +105,12 @@ class Main : ComponentActivity() {
                                     "Режимы" -> Modes(v)
                                     "Статистика" -> Stats(v)
                                     "Настройки" -> Settings(v)
+                                    "Конфиденциальность" -> {
+                                        val policy = remember {
+                                            assets.open("privacy.txt").bufferedReader().use { it.readText() }
+                                        }
+                                        Panel { Text(policy, lineHeight = 24.sp) }
+                                    }
                                     "Итог" -> {
                                         Title(
                                             if (v.book.history.lastOrNull()?.mode == DAILY)
@@ -291,6 +297,7 @@ fun Home(v: Trainer, rev: Int, date: LocalDate) {
             b.history.lastOrNull { it.day == date.toString() && it.mode == DAILY }?.report
                 ?: b.report(c)
     }
+    TextButton({ v.page = "Конфиденциальность" }) { Text("Политика конфиденциальности") }
 }
 
 @Composable
@@ -428,9 +435,18 @@ fun Preview(v: Trainer) {
     AlertDialog(
         onDismissRequest = { v.preview = "" },
         title = { Text("Отчёт для родителей") },
-        text = { Text(v.preview, Modifier.verticalScroll(rememberScrollState())) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (!v.c.canShare()) {
+                    Text("Чтобы отправлять и копировать отчёты, попроси взрослого включить эту возможность в настройках в разделе «Родителям».", color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(12.dp))
+                }
+                Text(v.preview)
+            }
+        },
         confirmButton = {
-            TextButton({
+            if (!v.c.canShare()) TextButton({ v.preview = "" }) { Text("Закрыть") }
+            else TextButton({
                 ctx.startActivity(
                     Intent.createChooser(
                         Intent(Intent.ACTION_SEND).apply {
@@ -445,7 +461,7 @@ fun Preview(v: Trainer) {
             }
         },
         dismissButton = {
-            TextButton({
+            if (v.c.canShare()) TextButton({
                 ctx.getSystemService(ClipboardManager::class.java)
                     .setPrimaryClip(ClipData.newPlainText("Отчёт", v.preview))
             }) {

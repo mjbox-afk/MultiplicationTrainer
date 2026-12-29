@@ -16,7 +16,7 @@ const val TIMES = "На множитель"
 data class Config(
     val name: String = "",
     val goal: Int = 10,
-    val seconds: Int = 4,
+    val seconds: Int = 5,
     val choices: Int = 6,
     val low: Int = 2,
     val high: Int = 9,
@@ -35,7 +35,10 @@ data class Config(
     val motion: Boolean = true,
     val theme: Int = 0,
     val pin: String = "",
+    val allowReports: Boolean = false,
 ) {
+    fun canShare() = allowReports && pin.isNotEmpty()
+
     fun pool() =
         (low..high).flatMap { a ->
             (a..high)
@@ -99,7 +102,7 @@ data class Skill(
     fun weight(now: Long, c: Config) =
         (if (weak(c)) 1.0 + min(10, errors) else if (known(c)) 0.4 else 2.0) *
             (1 +
-                min(2.0, avg / 4000) +
+                min(2.0, avg / (c.seconds * 1000.0)) +
                 (if (last == 0L) 1.0 else ((now - last) / 604800000.0).coerceIn(0.0, 2.0)))
 }
 
@@ -335,7 +338,7 @@ data class Book(
                         else -> "Общая статистика"
                     }
         )
-        appendLine("${c.name} • ${r?.day?:today}")
+        appendLine((r?.day ?: today.toString()))
         if (r != null) {
             if (r.mode == DAILY) appendLine("✅ Подряд — ${r.streak} из ${c.goal}")
             appendLine(r.summary())
@@ -371,4 +374,22 @@ data class Book(
                         .joinToString("\n") { it.equation() }
             )
     }
+}
+
+/** Keep the date, remove legacy profile headers before display, sharing or backup. */
+fun Book.scrubReports(): Boolean {
+    var changed = false
+    for (r in history) {
+        val lines = r.report.lines()
+        if (lines.size > 1 && lines[1] != r.day) {
+            val end = lines.indexOfFirst { it.endsWith(" • " + r.day) }
+            r.report = if (end > 0) {
+                (listOf(lines.first(), r.day) + lines.drop(end + 1)).joinToString("\n")
+            } else {
+                listOf(r.mode, r.day, r.summary()).joinToString("\n")
+            }
+            changed = true
+        }
+    }
+    return changed
 }

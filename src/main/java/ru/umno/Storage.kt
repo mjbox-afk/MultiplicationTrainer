@@ -140,6 +140,9 @@ class Trainer(val app: Application) : AndroidViewModel(app) {
             val rows = db.saves().read()
             if (rows.isNotEmpty())
                 book = gson.fromJson(rows.joinToString("") { it.json }, Book::class.java)
+            // Older versions saved the profile name in the header of each report.
+            val scrubbed = book.scrubReports()
+            if (scrubbed) save()
             rollover()
             page = if (book.active != null) "Игра" else "Домой"
             if (book.active?.let { !it.waiting && book.finished(c) } == true) finish()

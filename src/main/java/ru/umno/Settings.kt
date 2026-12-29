@@ -97,6 +97,7 @@ fun Settings(v: Trainer) {
                                 .use { it.readText() }
                         val data = gson.fromJson(src, Backup::class.java)
                         require(data.version == 1 && data.book.active == null)
+                        data.book.scrubReports()
                         data.book.days()
                         data.book.report(v.c)
                         require(
@@ -127,6 +128,8 @@ fun Settings(v: Trainer) {
     fun Save() {
         Action("Сохранить настройки") {
             when {
+                c.allowReports && c.pin.isEmpty() && pin.isEmpty() ->
+                    msg("Задайте PIN в разделе «Родителям»")
                 c.stop < c.start -> msg("Проверь время окончания напоминаний")
                 pin.isNotEmpty() && (pin.length < 4 || pin != confirm) ->
                     msg("Дважды введи одинаковый PIN из 4–8 цифр")
@@ -139,7 +142,7 @@ fun Settings(v: Trainer) {
         OutlinedTextField(
             c.name,
             { c = c.copy(name = it.take(24)) },
-            label = { Text("Имя ребёнка") },
+            label = { Text("Псевдоним (необязательно)") },
             singleLine = true,
         )
         Title("Тренировка")
@@ -203,6 +206,10 @@ fun Settings(v: Trainer) {
     }
     Panel {
         Title("Родителям")
+        Text("Для отправки и копирования отчётов задайте PIN. В отчёте нет псевдонима. Покажите ребёнку, как выбрать получателя.")
+        Toggle("Разрешаю делиться отчётами", c.allowReports) {
+            c = c.copy(allowReports = it)
+        }
         OutlinedTextField(
             pin,
             { pin = it.filter(Char::isDigit).take(8) },
@@ -218,13 +225,14 @@ fun Settings(v: Trainer) {
             )
         if (c.pin.isNotBlank())
             TextButton({
-                c = c.copy(pin = "")
+                c = c.copy(pin = "", allowReports = false)
                 pin = ""
             }) {
                 Text("Убрать PIN")
             }
     }
     Save()
+    Text("Файл содержит историю занятий. Сохраните его в личной папке.")
     Action("Сохранить копию статистики", false) { write.launch("training-${LocalDate.now()}.json") }
     Action("Восстановить статистику", false) {
         read.launch(arrayOf("application/json", "text/plain"))
