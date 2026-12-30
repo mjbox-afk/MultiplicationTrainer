@@ -1,0 +1,59 @@
+name: RuStore screenshots
+on:
+  push:
+    branches: [rustore-capture]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Install Android emulator and capture published APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sudo chmod a+rw /dev/kvm
+          sdkmanager "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd --force --name rustore --package "system-images;android-35;google_apis;x86_64"
+          emulator -avd rustore -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 360 adb wait-for-device
+          for i in {1..120}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          curl --fail --location --retry 3 'https://github.com/mjbox-afk/MultiplicationTrainer/releases/download/v1.0.5/MultiplicationTrainer.apk' -o "$RUNNER_TEMP/MultiplicationTrainer.apk"
+          echo '850ab62b19bdebbfce847612a389d48f69260b97dc617f49eb57fc2818f352f5  '"$RUNNER_TEMP/MultiplicationTrainer.apk" | sha256sum -c
+          adb install -g "$RUNNER_TEMP/MultiplicationTrainer.apk"
+          python rustore-capture.py
+      - name: Publish screenshots and ZIP in main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git switch main || git switch --track origin/main
+          git pull --ff-only origin main
+          mkdir -p rustore/screenshots
+          cp "$RUNNER_TEMP/rustore-screenshots/"*.png rustore/screenshots/
+          printf '%s\n' '# Скриншоты версии 1.0.5' '' 'Сняты с подписанного APK на чистом эмуляторе Android 15 (1080×1920). Реальных данных детей нет. Загружать PNG в порядке нумерации.' > rustore/screenshots/README.md
+          (cd rustore && zip -q -r "$RUNNER_TEMP/RuStore-1.0.5.zip" README.md 01-card.md 02-privacy.txt 03-data-safety.md 04-moderation.md 05-release.md icon.png screenshots)
+          cp "$RUNNER_TEMP/RuStore-1.0.5.zip" rustore/
+          printf '\n[Скачать весь комплект материалов ZIP](RuStore-1.0.5.zip) (APK скачивается отдельно по ссылке в 05-release.md).\n' >> rustore/README.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add rustore
+          git commit -m "Add RuStore screenshots of signed release and publication ZIP [skip ci]"
+          git push origin main
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: rustore-screenshots
+          path: |
+            ${{ runner.temp }}/rustore-screenshots/
+            ${{ runner.temp }}/emulator.log
+          if-no-files-found: ignore
