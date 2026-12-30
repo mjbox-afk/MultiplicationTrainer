@@ -37,3 +37,5 @@
 - [Требования к приложениям](https://www.rustore.ru/help/developers/publishing-and-verifying-apps/requirement-apps)
 - [Регистрация физлица](https://www.rustore.ru/help/developers/developer-account/registration-developer/registration-fl)
 - [Верификация аккаунта](https://www.rustore.ru/help/developers/developer-account/registration-developer/verification-fl)
+
+[Скачать весь комплект материалов ZIP](RuStore-1.0.5.zip) (APK скачивается отдельно по ссылке в 05-release.md).
