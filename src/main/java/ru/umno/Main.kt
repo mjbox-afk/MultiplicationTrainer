@@ -303,7 +303,7 @@ fun Home(v: Trainer, rev: Int, date: LocalDate) {
 @Composable
 fun Modes(v: Trainer) {
     val c = v.c
-    for (m in listOf(ERR, FREE, CALM, ALL, RECORD)) Action(
+    for (m in listOf(FACTORS, ERR, FREE, CALM, ALL, RECORD)) Action(
         m,
         false,
         m != ERR || v.book.weak(c).isNotEmpty(),
@@ -348,7 +348,8 @@ fun Game(v: Trainer, r: Round, rev: Int) {
     val goal =
         when (r.mode) {
             DAILY,
-            TIMES -> c.goal
+            TIMES,
+            FACTORS -> c.goal
             SINGLE -> c.need
             else -> 0
         }
@@ -380,14 +381,16 @@ fun Game(v: Trainer, r: Round, rev: Int) {
     val a = if (r.reverse) r.k % 100 else r.k / 100
     val b = if (r.reverse) r.k / 100 else r.k % 100
     Text(
-        "$a × $b = " + if (r.waiting) "?" else "${a*b}",
+        if (r.mode == FACTORS) {
+            if (r.waiting) "? × ? = ${r.k.product()}" else r.k.equation()
+        } else "$a × $b = " + if (r.waiting) "?" else "${a*b}",
         fontSize = if (a * b >= 100) 34.sp else 41.sp,
         fontWeight = FontWeight.Black,
         modifier = Modifier.padding(vertical = 12.dp),
     )
     Text(
         when {
-            r.waiting -> "Выбери ответ"
+            r.waiting -> if (r.mode == FACTORS) "Какие числа нужно умножить?" else "Выбери ответ"
             r.correct -> "Верно!"
             r.chosen == 0 -> "Время вышло. Запомни ответ"
             else -> "Давай запомним!"
@@ -399,7 +402,7 @@ fun Game(v: Trainer, r: Round, rev: Int) {
                 val color =
                     when {
                         r.waiting -> purple
-                        n == a * b -> mint
+                        n == r.correctAnswer -> mint
                         n == r.chosen -> red
                         else -> Color.Gray
                     }
@@ -411,7 +414,11 @@ fun Game(v: Trainer, r: Round, rev: Int) {
                     contentColor = Color.White,
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("$n", fontWeight = FontWeight.ExtraBold, fontSize = 29.sp)
+                        Text(
+                            if (r.mode == FACTORS) n.factorPair() else "$n",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = if (r.mode == FACTORS) 25.sp else 29.sp,
+                        )
                     }
                 }
             }

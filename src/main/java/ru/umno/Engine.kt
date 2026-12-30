@@ -12,6 +12,7 @@ const val ALL = "Проверка знаний"
 const val RECORD = "На рекорд"
 const val SINGLE = "Один пример"
 const val TIMES = "На множитель"
+const val FACTORS = "Найди множители"
 
 data class Config(
     val name: String = "",
@@ -66,7 +67,9 @@ fun nextAlarm(c: Config, now: LocalDateTime, done: Boolean): LocalDateTime? {
 
 fun Int.product() = this / 100 * (this % 100)
 
-fun Int.equation() = "${this/100} × ${this%100} = ${product()}"
+fun Int.factorPair() = "${this/100} × ${this%100}"
+
+fun Int.equation() = "${factorPair()} = ${product()}"
 
 fun options(k: Int, count: Int): List<Int> {
     val a = k / 100
@@ -79,6 +82,17 @@ fun options(k: Int, count: Int): List<Int> {
             .filter { it != n }
             .take(count - 1) + n)
         .shuffled()
+}
+
+/** Four different unordered pairs, exactly one with the requested product. */
+fun factorOptions(k: Int, c: Config): List<Int> {
+    val target = k.product()
+    val nearby = c.pool().filter { it.product() != target }.shuffled()
+        .sortedBy { abs(it.product() - target) }
+    // A very narrow training range might not contain three incorrect pairs.
+    val fallback = (1..12).flatMap { a -> (a..12).map { b -> a * 100 + b } }
+        .filter { it.product() != target }.shuffled().sortedBy { abs(it.product() - target) }
+    return ((nearby + fallback).distinct().take(3) + k).shuffled()
 }
 
 data class Skill(
@@ -131,8 +145,11 @@ data class Round(
     val waiting
         get() = chosen < 0
 
+    val correctAnswer
+        get() = if (mode == FACTORS) k else k.product()
+
     val correct
-        get() = chosen == k.product()
+        get() = chosen == correctAnswer
 
     fun limit(c: Config) = if (mode == CALM) 0L else c.seconds * 1000L
 
@@ -241,13 +258,13 @@ data class Book(
             candidates
                 .filter { it != r.k }
                 .ifEmpty {
-                    if (r.mode in listOf(DAILY, FREE, RECORD, CALM) && !intensive)
+                    if (r.mode in listOf(DAILY, FREE, RECORD, CALM, FACTORS) && !intensive)
                         pool.filter { it != r.k }.ifEmpty { candidates }
                     else candidates
                 }
         r.k = available.maxBy { ln(Random.nextDouble()) / stat(it).weight(now, c) }
         r.reverse = if (r.mode == TIMES) r.k % 100 == r.param else Random.nextBoolean()
-        r.answers = options(r.k, c.choices)
+        r.answers = if (r.mode == FACTORS) factorOptions(r.k, c) else options(r.k, c.choices)
         r.chosen = -1
         r.since = now
     }
@@ -300,7 +317,8 @@ data class Book(
         val r = active ?: return false
         return when (r.mode) {
             DAILY,
-            TIMES -> r.streak >= c.goal
+            TIMES,
+            FACTORS -> r.streak >= c.goal
             ERR -> weak(c).isEmpty()
             ALL -> r.todo.isEmpty()
             RECORD -> !r.correct
@@ -340,7 +358,7 @@ data class Book(
         )
         appendLine((r?.day ?: today.toString()))
         if (r != null) {
-            if (r.mode == DAILY) appendLine("✅ Подряд — ${r.streak} из ${c.goal}")
+            if (r.mode == DAILY || r.mode == FACTORS) appendLine("✅ Подряд — ${r.streak} из ${c.goal}")
             appendLine(r.summary())
             appendLine("Изменение за занятие — ${score(c)-r.before} п. п.")
         } else {

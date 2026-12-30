@@ -14,7 +14,7 @@ class EngineTest {
         assertTrue(
             b.answer(
                 cfg,
-                if (ok) r.k.product() else r.answers.first { it != r.k.product() },
+                if (ok) r.correctAnswer else r.answers.first { it != r.correctAnswer },
                 r.since + ms,
             )
         )
@@ -36,6 +36,61 @@ class EngineTest {
             assertEquals(1, a.count { it == k.product() })
             assertTrue(a.all { it in 1..144 })
         }
+    }
+
+    @Test
+    fun reverseChoicesAlwaysHaveOneCorrectPair() {
+        val full = c.copy(low = 1, high = 12)
+        for (k in full.pool()) repeat(20) {
+            for (cfg in listOf(full, c.copy(low = k / 100, high = k % 100), c.copy(low = 1, high = 1))) {
+                val choices = factorOptions(k, cfg)
+                assertEquals(4, choices.distinct().size)
+                assertEquals(1, choices.count { it.product() == k.product() })
+                assertTrue(k in choices)
+                assertTrue(choices.all { it / 100 in 1..12 && it % 100 in (it / 100)..12 })
+            }
+        }
+        // 2 × 6, 3 × 4 and 1 × 12 all give 12.
+        assertFalse(304 in factorOptions(206, full))
+        assertFalse(112 in factorOptions(206, full))
+    }
+
+    @Test
+    fun reverseTrainingUsesErrorsAndStatistics() {
+        b.begin(c, FACTORS)
+        repeat(3) { play() }
+        val wrongKey = b.active!!.k
+        play(false)
+        assertTrue(wrongKey in b.weak(c))
+        assertEquals(0, b.active!!.streak)
+        repeat(10) { play() }
+        assertTrue(b.finished(c))
+        val r = b.close(c)
+        assertEquals(13, r.good)
+        assertEquals(14, r.n)
+        assertTrue(r.report.contains(FACTORS))
+        assertTrue(r.report.contains("10 из 10"))
+        assertFalse(b.done())
+    }
+
+    @Test
+    fun reverseTimeoutAndRestore() {
+        val cfg = c.copy(low = 8, high = 8, choices = 8)
+        b.begin(cfg, FACTORS)
+        val g = Gson()
+        val restored = g.fromJson(g.toJson(b), Book::class.java)
+        val r = restored.active!!
+        assertEquals(4, r.answers.size)
+        assertEquals(808, r.correctAnswer)
+        assertFalse(restored.answer(cfg, 64, r.since + 100))
+        assertTrue(restored.answer(cfg, 808, r.since + 5000))
+        assertFalse(r.correct)
+        assertEquals(1, r.late)
+        assertEquals(listOf(808), restored.weak(cfg))
+        restored.ask(cfg, r.resumeAt)
+        assertTrue(restored.answer(cfg, 808, r.since + 4999))
+        assertTrue(r.correct)
+        assertEquals(1, r.streak)
     }
 
     @Test
