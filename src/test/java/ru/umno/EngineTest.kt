@@ -213,6 +213,21 @@ class EngineTest {
     }
 
     @Test
+    fun delayedReminderStillDeliveredWithinItsDay() {
+        val planned = LocalDateTime.of(2026, 12, 31, 18, 0)
+        val fixed = c.copy(start = 1080, stop = 1080)
+        assertTrue(reminderDue(fixed, planned, planned.plusMinutes(40), false))
+        assertTrue(reminderDue(fixed, planned, planned, false))
+        assertFalse(reminderDue(fixed, planned, planned.minusSeconds(1), false))
+        assertFalse(reminderDue(fixed, planned, planned.plusDays(1), false))
+        assertFalse(reminderDue(fixed, planned, planned.plusMinutes(1), true))
+        assertFalse(reminderDue(fixed.copy(enabled = false), planned, planned, false))
+        assertFalse(reminderDue(fixed.copy(days = emptyList()), planned, planned, false))
+        assertFalse(reminderDue(fixed.copy(start = 1090, stop = 1090), planned, planned, false))
+        assertFalse(reminderDue(c, planned.plusMinutes(1), planned.plusMinutes(2), false))
+    }
+
+    @Test
     fun progress() {
         b.scores[LocalDate.now().minusDays(7).toString()] = 50
         b.scores[LocalDate.now().minusDays(1).toString()] = 75

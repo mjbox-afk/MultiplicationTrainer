@@ -74,6 +74,16 @@ fun Settings(v: Trainer) {
     var confirm by remember { mutableStateOf("") }
     var reset by remember { mutableStateOf(false) }
     var restore by remember { mutableStateOf<Book?>(null) }
+    var exact by remember { mutableStateOf(canExact(ctx)) }
+    val currentConfig by rememberUpdatedState(c)
+    val exactSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        exact = canExact(ctx)
+        v.alarms()
+    }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && postReminder(ctx, currentConfig, test = true)) msg("Проверочное уведомление отправлено")
+        else msg("Разрешите уведомления в настройках Android")
+    }
     val write =
         rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("application/json")
@@ -188,6 +198,21 @@ fun Settings(v: Trainer) {
                     }
                 }
             }
+            Text(if (exact) "Точное время: разрешено" else "Точное время: не разрешено. Android может задерживать напоминания.", fontSize = 14.sp)
+            if (Build.VERSION.SDK_INT >= 31 && !exact) Action("Разрешить точное время", false) {
+                runCatching {
+                    exactSettings.launch(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        android.net.Uri.parse("package:${ctx.packageName}")))
+                }.onFailure { msg("Откройте настройки Android → Будильники и напоминания") }
+            }
+            Action("Проверить уведомление", false) {
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                else if (postReminder(ctx, c, test = true)) msg("Проверочное уведомление отправлено")
+                else msg("Разрешите уведомления в настройках Android")
+            }
+            Text("Если напоминания не приходят после закрытия, разрешите работу в фоне в настройках батареи. После принудительной остановки откройте приложение снова.", fontSize = 13.sp)
             TextButton({
                 ctx.startActivity(
                     Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -196,6 +221,10 @@ fun Settings(v: Trainer) {
             }) {
                 Text("Уведомления Android")
             }
+            TextButton({
+                ctx.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:${ctx.packageName}")))
+            }) { Text("Настройки батареи приложения") }
         }
         Toggle("Звук", c.sound) { c = c.copy(sound = it) }
         Toggle("Вибрация", c.buzz) { c = c.copy(buzz = it) }

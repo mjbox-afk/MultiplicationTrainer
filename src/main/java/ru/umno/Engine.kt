@@ -65,6 +65,14 @@ fun nextAlarm(c: Config, now: LocalDateTime, done: Boolean): LocalDateTime? {
     return null
 }
 
+/** A delayed alarm still belongs to its original scheduled day and slot. */
+fun reminderDue(c: Config, planned: LocalDateTime, now: LocalDateTime, done: Boolean): Boolean {
+    if (!c.enabled || done || planned.toLocalDate() != now.toLocalDate() ||
+        planned > now || !c.scheduled(planned.toLocalDate()) || c.interval <= 0) return false
+    val minute = planned.hour * 60 + planned.minute
+    return minute in c.start..c.stop && (minute - c.start) % c.interval == 0
+}
+
 fun Int.product() = this / 100 * (this % 100)
 
 fun Int.factorPair() = "${this/100} × ${this%100}"

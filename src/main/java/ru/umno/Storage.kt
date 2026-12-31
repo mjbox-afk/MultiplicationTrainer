@@ -45,23 +45,72 @@ suspend fun Context.config() =
 
 fun Context.flags() = getSharedPreferences("alarm", Context.MODE_PRIVATE)
 
-fun schedule(ctx: Context, c: Config, done: Boolean) {
+private const val ALARM_ACTION = "ru.umno.ALARM"
+private const val PLANNED_AT = "planned_at"
+
+fun canExact(ctx: Context): Boolean =
+    Build.VERSION.SDK_INT < 31 || ctx.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+
+/** Keep a still-valid due alarm on re-opening; consume it only in the receiver. */
+@Synchronized
+fun schedule(ctx: Context, c: Config, done: Boolean, advance: Boolean = false) {
     val am = ctx.getSystemService(AlarmManager::class.java)
-    val intent =
-        PendingIntent.getBroadcast(
-            ctx,
-            1,
-            Intent(ctx, Reminder::class.java).setAction("ru.umno.ALARM"),
-            PendingIntent.FLAG_IMMUTABLE,
-        )
-    am.cancel(intent)
-    if (done || !c.enabled) ctx.getSystemService(NotificationManager::class.java).cancel(71)
-    val next = nextAlarm(c, LocalDateTime.now(), done) ?: return
-    am.setAndAllowWhileIdle(
-        AlarmManager.RTC_WAKEUP,
-        next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-        intent,
+    val store = ctx.flags()
+    val now = LocalDateTime.now()
+    val zone = ZoneId.systemDefault()
+    val previous = store.getLong(PLANNED_AT, 0)
+    val due = if (previous > 0) Instant.ofEpochMilli(previous).atZone(zone).toLocalDateTime() else null
+    val next = if (!advance && due != null && reminderDue(c, due, now, done)) due
+        else nextAlarm(c, now, done)
+    val whenMs = next?.atZone(zone)?.toInstant()?.toEpochMilli() ?: 0L
+    val intent = PendingIntent.getBroadcast(
+        ctx, 1, Intent(ctx, Reminder::class.java).setAction(ALARM_ACTION).putExtra(PLANNED_AT, whenMs),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
+    am.cancel(intent)
+    store.edit().putLong(PLANNED_AT, whenMs).apply()
+    if (done || !c.enabled) ctx.getSystemService(NotificationManager::class.java).cancel(71)
+    if (whenMs == 0L) return
+    if (canExact(ctx)) {
+        try {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenMs, intent)
+            return
+        } catch (_: SecurityException) {
+            // Access may have been revoked between checking and scheduling.
+        }
+    }
+    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenMs, intent)
+}
+
+fun postReminder(ctx: Context, c: Config, test: Boolean = false): Boolean {
+    val nm = ctx.getSystemService(NotificationManager::class.java)
+    if ((Build.VERSION.SDK_INT >= 33 &&
+            ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED) || !nm.areNotificationsEnabled()) return false
+    val channel = "daily${c.sound}${c.buzz}"
+    nm.createNotificationChannel(
+        NotificationChannel(channel, "Задание дня", NotificationManager.IMPORTANCE_HIGH).apply {
+            enableVibration(c.buzz)
+            if (!c.sound) setSound(null, null)
+        }
+    )
+    if (nm.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+    val open = PendingIntent.getActivity(
+        ctx, if (test) 3 else 2,
+        Intent(ctx, Main::class.java).apply {
+            if (!test) action = "train"
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        },
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+    nm.notify(if (test) 72 else 71, Notification.Builder(ctx, channel)
+        .setSmallIcon(R.drawable.notice)
+        .setContentTitle(if (test) "Проверка уведомлений" else "Пора повторить таблицу умножения!")
+        .setContentText(if (test) "Уведомления работают. Проверьте также точное время." else "Набери ${c.goal} верных ответов подряд")
+        .setContentIntent(open)
+        .setAutoCancel(true)
+        .build())
+    return true
 }
 
 class Reminder : BroadcastReceiver() {
@@ -71,50 +120,18 @@ class Reminder : BroadcastReceiver() {
             try {
                 val c = ctx.config()
                 val now = LocalDateTime.now()
-                val done = ctx.flags().getString("day", "") == now.toLocalDate().toString()
-                schedule(ctx, c, done)
-                if (
-                    i.action != "ru.umno.ALARM" ||
-                        done ||
-                        !c.enabled ||
-                        !c.scheduled(now.toLocalDate()) ||
-                        now.hour * 60 + now.minute !in c.start..c.stop
-                )
-                    return@launch
-                val nm = ctx.getSystemService(NotificationManager::class.java)
-                val channel = "daily${c.sound}${c.buzz}"
-                nm.createNotificationChannel(
-                    NotificationChannel(channel, "Задание дня", NotificationManager.IMPORTANCE_HIGH)
-                        .apply {
-                            enableVibration(c.buzz)
-                            if (!c.sound) setSound(null, null)
-                        }
-                )
-                val open =
-                    PendingIntent.getActivity(
-                        ctx,
-                        2,
-                        Intent(ctx, Main::class.java)
-                            .setAction("train")
-                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
-                        PendingIntent.FLAG_IMMUTABLE,
-                    )
-                if (
-                    (Build.VERSION.SDK_INT < 33 ||
-                        ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
-                            android.content.pm.PackageManager.PERMISSION_GRANTED) &&
-                        nm.areNotificationsEnabled()
-                )
-                    nm.notify(
-                        71,
-                        Notification.Builder(ctx, channel)
-                            .setSmallIcon(R.drawable.notice)
-                            .setContentTitle("Пора повторить таблицу умножения!")
-                            .setContentText("Набери ${c.goal} верных ответов подряд")
-                            .setContentIntent(open)
-                            .setAutoCancel(true)
-                            .build(),
-                    )
+                val store = ctx.flags()
+                val done = store.getString("day", "") == now.toLocalDate().toString()
+                val isAlarm = i.action == ALARM_ACTION
+                val plannedMs = i.getLongExtra(PLANNED_AT, 0L)
+                val planned = if (plannedMs > 0L) Instant.ofEpochMilli(plannedMs)
+                    .atZone(ZoneId.systemDefault()).toLocalDateTime() else null
+                val current = plannedMs > 0L && plannedMs == store.getLong(PLANNED_AT, 0L)
+                if (isAlarm && !current) return@launch
+                schedule(ctx, c, done, advance = isAlarm || i.action == Intent.ACTION_TIME_CHANGED ||
+                    i.action == Intent.ACTION_TIMEZONE_CHANGED)
+                if (isAlarm && planned != null && reminderDue(c, planned, now, done))
+                    postReminder(ctx, c)
             } finally {
                 async.finish()
             }
@@ -166,7 +183,7 @@ class Trainer(val app: Application) : AndroidViewModel(app) {
         schedule(app, c, done)
     }
 
-    fun save() {
+    fun save(reschedule: Boolean = false) {
         revision++
         val snapshot = gson.toJson(book)
         val cfg = gson.toJson(c)
@@ -174,6 +191,7 @@ class Trainer(val app: Application) : AndroidViewModel(app) {
             mutex.withLock {
                 db.saves().save(snapshot)
                 app.prefs.edit { it[configKey] = cfg }
+                if (reschedule) alarms()
             }
         }
     }
@@ -255,7 +273,6 @@ class Trainer(val app: Application) : AndroidViewModel(app) {
         c = cfg
         book = b
         page = "Домой"
-        save()
-        alarms()
+        save(reschedule = true)
     }
 }
