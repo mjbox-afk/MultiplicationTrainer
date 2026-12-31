@@ -1,0 +1,78 @@
+name: Background reminder test
+on:
+  push:
+    branches: [reminder-test]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reminder:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Boot Android and install build under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sudo chmod a+rw /dev/kvm
+          sdkmanager "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --force --name reminder --package "system-images;android-35;google_apis;x86_64" --device "pixel_2" --path "$ANDROID_AVD_HOME/reminder.avd" < /dev/null
+          if [[ ! -f "$ANDROID_AVD_HOME/reminder.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/reminder.avd" > "$ANDROID_AVD_HOME/reminder.ini"
+          fi
+          emulator -avd reminder -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          p=$!
+          sleep 5
+          kill -0 "$p" || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
+          timeout 180 adb wait-for-device
+          for i in {1..120}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          mkdir -p "$RUNNER_TEMP/debug"
+          for i in {1..60}; do
+            if gh run download 52940582457 --repo mjbox-afk/MultiplicationTrainer --name debug --dir "$RUNNER_TEMP/debug"; then break; fi
+            sleep 5
+          done
+          apk=$(find "$RUNNER_TEMP/debug" -name '*.apk' -print -quit)
+          test -n "$apk"
+          adb install -g "$apk"
+          adb root
+          timeout 45 adb wait-for-device
+          adb shell settings put global auto_time 0
+          adb shell settings put global auto_time_zone 0
+          adb shell appops set ru.umno.trainer SCHEDULE_EXACT_ALARM allow
+          adb shell pm grant ru.umno.trainer android.permission.POST_NOTIFICATIONS
+          adb shell input keyevent 82
+          adb shell date 123117592026.20
+          adb shell date
+          adb shell am start -n ru.umno.trainer/ru.umno.Main
+          sleep 5
+          adb shell dumpsys alarm | grep -A 9 -B 5 'ru.umno.trainer' | head -100 || true
+          adb shell input keyevent KEYCODE_HOME
+          sleep 2
+          adb shell am kill ru.umno.trainer
+          sleep 2
+          pid=$(adb shell pidof ru.umno.trainer | tr -d '\r' || true)
+          if [[ -n "$pid" ]]; then adb shell kill $pid; fi
+          if adb shell pidof ru.umno.trainer; then echo 'Process still running'; exit 1; fi
+          echo 'App process is closed; waiting for scheduled notification at 18:00.'
+          for i in {1..24}; do
+            adb shell dumpsys notification --noredact > "$RUNNER_TEMP/notifications.txt"
+            if grep -E 'NotificationRecord.*pkg=ru.umno.trainer.*id=71' "$RUNNER_TEMP/notifications.txt"; then
+              echo 'PASS: notification delivered with app in background'
+              exit 0
+            fi
+            sleep 5
+          done
+          adb shell date
+          adb shell dumpsys alarm | grep -A 9 -B 5 'ru.umno.trainer' | head -160 || true
+          adb logcat -d -t 1000 | grep -E 'ru.umno|AndroidRuntime|AlarmManager' | tail -100 || true
+          echo 'Reminder not found'; exit 1
