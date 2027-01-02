@@ -138,8 +138,6 @@ fun Settings(v: Trainer) {
     fun Save() {
         Action("Сохранить настройки") {
             when {
-                c.allowReports && c.pin.isEmpty() && pin.isEmpty() ->
-                    msg("Задайте PIN в разделе «Родителям»")
                 c.stop < c.start -> msg("Проверь время окончания напоминаний")
                 pin.isNotEmpty() && (pin.length < 4 || pin != confirm) ->
                     msg("Дважды введи одинаковый PIN из 4–8 цифр")
@@ -235,14 +233,14 @@ fun Settings(v: Trainer) {
     }
     Panel {
         Title("Родителям")
-        Text("Для отправки и копирования отчётов задайте PIN. В отчёте нет псевдонима. Покажите ребёнку, как выбрать получателя.")
+        Text("Отправка отчётов включена по умолчанию. PIN необязателен и защищает только настройки. В отчёте нет псевдонима. Покажите ребёнку, как выбрать получателя.")
         Toggle("Разрешаю делиться отчётами", c.allowReports) {
             c = c.copy(allowReports = it)
         }
         OutlinedTextField(
             pin,
             { pin = it.filter(Char::isDigit).take(8) },
-            label = { Text("Новый PIN, 4–8 цифр") },
+            label = { Text("PIN (необязательно), 4–8 цифр") },
             visualTransformation = PasswordVisualTransformation(),
         )
         if (pin.isNotEmpty())
@@ -254,7 +252,7 @@ fun Settings(v: Trainer) {
             )
         if (c.pin.isNotBlank())
             TextButton({
-                c = c.copy(pin = "", allowReports = false)
+                c = c.copy(pin = "")
                 pin = ""
             }) {
                 Text("Убрать PIN")

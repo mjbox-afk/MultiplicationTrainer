@@ -445,10 +445,14 @@ fun Preview(v: Trainer) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (!v.c.canShare()) {
-                    Text("Чтобы отправлять и копировать отчёты, попроси взрослого включить эту возможность в настройках в разделе «Родителям».", color = MaterialTheme.colorScheme.primary)
+                    Text("Отправка и копирование отключены в настройках «Родителям».", color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(12.dp))
                 }
                 Text(v.preview)
+                if (v.c.canShare()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Проверь, что выбрал нужного получателя.", fontSize = 13.sp)
+                }
             }
         },
         confirmButton = {

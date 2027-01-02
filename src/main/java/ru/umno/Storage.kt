@@ -40,8 +40,13 @@ val Context.prefs by preferencesDataStore("config")
 val gson = Gson()
 val configKey = stringPreferencesKey("config")
 
-suspend fun Context.config() =
-    prefs.data.first()[configKey]?.let { gson.fromJson(it, Config::class.java) } ?: Config()
+suspend fun Context.config(): Config {
+    val saved = prefs.data.first()[configKey] ?: return Config()
+    val cfg = decodeConfig(saved)
+    if (!com.google.gson.JsonParser.parseString(saved).asJsonObject.has("reportsPolicyVersion"))
+        prefs.edit { if (it[configKey] == saved) it[configKey] = gson.toJson(cfg) }
+    return cfg
+}
 
 fun Context.flags() = getSharedPreferences("alarm", Context.MODE_PRIVATE)
 

@@ -128,9 +128,10 @@ class EngineTest {
     @Test
     fun privateReports() {
         val named = c.copy(name = "Лисёнок")
-        assertFalse(named.canShare())
-        assertFalse(named.copy(allowReports = true).canShare())
-        assertTrue(named.copy(pin = "hash", allowReports = true).canShare())
+        assertTrue(named.canShare())
+        assertTrue(named.copy(pin = "hash").canShare())
+        assertFalse(named.copy(allowReports = false).canShare())
+        assertFalse(named.copy(pin = "hash", allowReports = false).canShare())
         assertFalse(b.report(named).contains(named.name))
         val r = Round()
         r.report = "Итог\nЛисёнок • " + r.day + "\nВерно 10"
@@ -138,6 +139,19 @@ class EngineTest {
         assertTrue(b.scrubReports())
         assertEquals("Итог\n" + r.day + "\nВерно 10", r.report)
         assertFalse(b.scrubReports())
+    }
+
+    @Test
+    fun sharingDefaultsAndMigration() {
+        assertTrue(Config().canShare())
+        assertTrue(decodeConfig("""{"allowReports":false,"pin":"","seconds":7}""").canShare())
+        assertEquals(7, decodeConfig("""{"allowReports":false,"pin":"","seconds":7}""").seconds)
+        assertFalse(decodeConfig("""{"allowReports":false,"pin":"hash"}""").canShare())
+        assertTrue(decodeConfig("""{"allowReports":true,"pin":"hash"}""").canShare())
+        val disabled = Config(allowReports = false)
+        assertFalse(decodeConfig(Gson().toJson(disabled)).canShare())
+        assertTrue(decodeConfig(Gson().toJson(Config())).canShare())
+        assertTrue(decodeConfig("{}").canShare())
     }
 
     @Test

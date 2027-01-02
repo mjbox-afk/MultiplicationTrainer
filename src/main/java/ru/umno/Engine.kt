@@ -1,6 +1,8 @@
 package ru.umno
 
 import java.time.*
+import com.google.gson.Gson
+import com.google.gson.JsonParser
 import kotlin.math.*
 import kotlin.random.Random
 
@@ -36,9 +38,10 @@ data class Config(
     val motion: Boolean = true,
     val theme: Int = 0,
     val pin: String = "",
-    val allowReports: Boolean = false,
+    val allowReports: Boolean = true,
+    val reportsPolicyVersion: Int = 1,
 ) {
-    fun canShare() = allowReports && pin.isNotEmpty()
+    fun canShare() = allowReports
 
     fun pool() =
         (low..high).flatMap { a ->
@@ -48,6 +51,15 @@ data class Config(
         }
 
     fun scheduled(date: LocalDate) = date.dayOfWeek.value in days
+}
+
+/** Legacy installs without a PIN used a disabled default. Keep a protected opt-out. */
+fun decodeConfig(json: String): Config {
+    val raw = JsonParser.parseString(json).asJsonObject
+    val c = Gson().fromJson(raw, Config::class.java)
+    return if (!raw.has("reportsPolicyVersion"))
+        c.copy(allowReports = c.allowReports || c.pin.isBlank(), reportsPolicyVersion = 1)
+    else c
 }
 
 fun clock(m: Int) = "%02d:%02d".format(m / 60, m % 60)
