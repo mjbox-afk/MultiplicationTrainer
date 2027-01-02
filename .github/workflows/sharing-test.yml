@@ -1,0 +1,50 @@
+name: Report sharing UI test
+on:
+  push:
+    branches: [sharing-test]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sharing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Boot Android and install build under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sudo chmod a+rw /dev/kvm
+          sdkmanager "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --force --name reminder --package "system-images;android-35;google_apis;x86_64" --device "pixel_2" --path "$ANDROID_AVD_HOME/reminder.avd" < /dev/null
+          if [[ ! -f "$ANDROID_AVD_HOME/reminder.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/reminder.avd" > "$ANDROID_AVD_HOME/reminder.ini"
+          fi
+          emulator -avd reminder -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          p=$!
+          sleep 5
+          kill -0 "$p" || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
+          timeout 180 adb wait-for-device
+          for i in {1..120}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          mkdir -p "$RUNNER_TEMP/debug"
+          for i in {1..60}; do
+            if gh run download 53284115747 --repo mjbox-afk/MultiplicationTrainer --name debug --dir "$RUNNER_TEMP/debug"; then break; fi
+            sleep 5
+          done
+          apk=$(find "$RUNNER_TEMP/debug" -name '*.apk' -print -quit)
+          test -n "$apk"
+          adb install -g "$apk"
+          python sharing-test.py
